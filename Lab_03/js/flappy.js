@@ -9,7 +9,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const leaderboardList = document.getElementById('leaderboard-list');
     const restartBtn = document.getElementById('restart-btn');
 
-    // 1. ŁADOWANIE GRAFIK I DŹWIĘKÓW
+    // 1. ŁADOWANIE GRAFIK I DŹWIĘKÓW Z FOLDERU ASSETS
 
     const loadImage = (src) => {
         const img = new Image();
@@ -48,6 +48,7 @@ document.addEventListener('DOMContentLoaded', () => {
     let musicInterval = null;
     let audioCtx = null;
 
+    //syntezator wbudowany w przeglądarkę, który na bieżąco generuje w tle zapętloną, 8-bitową melodię
     const startBackgroundMusic = () => {
         if (musicInterval) return;
         const AudioContextClass = window.AudioContext || window.webkitAudioContext;
@@ -72,11 +73,12 @@ document.addEventListener('DOMContentLoaded', () => {
         }, 320);
     };
 
-    //// 2. STAN GRY, FIZYKA I LOCALSTORAGE
+    // 2. RESPONSYWNE WYMIARY PLANSZY I STAN GRY
 
     const STORAGE_KEY = 'flappy_top5_scores';
-    const GROUND_HEIGHT = 100;
-    const GROUND_Y = canvas.height - GROUND_HEIGHT;
+
+    let groundHeight = 100;
+    let groundY = 540;
 
     let gameState = 'READY'; // 'READY' | 'PLAYING' | 'DYING' | 'RECORD_SPIN' | 'GAMEOVER'
     let score = 0;
@@ -85,9 +87,8 @@ document.addEventListener('DOMContentLoaded', () => {
     let lastTimestamp = 0;
     let baseOffsetX = 0;
 
-    // Parametry ptaka
     const bird = {
-        x: 80,
+        x: 90,
         y: 260,
         width: 38,
         height: 27,
@@ -103,9 +104,27 @@ document.addEventListener('DOMContentLoaded', () => {
     let boosts = [];
     let enemies = [];
     let spawnTimer = 0;
-
-    let ghostTimer = 0;       // Czas przenikania
+    let ghostTimer = 0;
     let fastForwardTimer = 0;
+
+    // Dopasowanie canvas do aktualnego okna (telefon / komputer / obrót ekranu)
+    const resizeCanvas = () => {
+        canvas.width = window.innerWidth;
+        canvas.height = window.innerHeight;
+
+        groundHeight = Math.max(76, Math.min(112, Math.floor(canvas.height * 0.16)));
+        groundY = canvas.height - groundHeight;
+        bird.x = Math.max(60, Math.min(180, Math.floor(canvas.width * 0.22)));
+
+        if (gameState === 'READY') {
+            bird.y = groundY * 0.48;
+        } else if (bird.y + bird.height > groundY) {
+            bird.y = groundY - bird.height;
+        }
+    };
+
+    window.addEventListener('resize', resizeCanvas);
+    resizeCanvas();
 
     const getTopScores = () => {
         try {
@@ -128,7 +147,8 @@ document.addEventListener('DOMContentLoaded', () => {
         return beatRecord;
     };
 
-    // 3. ZARZĄDZANIE ZDARZENIAMI
+
+    // 3. STEROWANIE (SPACJA + DOTYK / MYSZ Z REMOVE EVENT LISTENER)
 
     const handleKeyDown = (e) => {
         if (e.code === 'Space') {
@@ -137,18 +157,19 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     };
 
-    const handleCanvasClick = () => {
+    const handlePointerDown = (e) => {
+        e.preventDefault();
         triggerFlap();
     };
 
     const bindControls = () => {
         window.addEventListener('keydown', handleKeyDown);
-        canvas.addEventListener('click', handleCanvasClick);
+        canvas.addEventListener('pointerdown', handlePointerDown);
     };
 
     const unbindControls = () => {
         window.removeEventListener('keydown', handleKeyDown);
-        canvas.removeEventListener('click', handleCanvasClick);
+        canvas.removeEventListener('pointerdown', handlePointerDown);
     };
 
     const triggerFlap = () => {
@@ -167,10 +188,10 @@ document.addEventListener('DOMContentLoaded', () => {
     // 4. GENEROWANIE RUR, BOOSTÓW I LATAJĄCYCH PRZESZKÓD
 
     const spawnObstacleSet = () => {
-        const gapHeight = 145;
-        const minTopHeight = 70;
-        const maxTopHeight = GROUND_Y - gapHeight - 70;
-        const topHeight = Math.floor(Math.random() * (maxTopHeight - minTopHeight + 1)) + minTopHeight;
+        const gapHeight = Math.max(135, Math.min(185, Math.floor(groundY * 0.28)));
+        const margin = Math.max(55, Math.floor(groundY * 0.1));
+        const maxTopHeight = Math.max(margin + 10, groundY - gapHeight - margin);
+        const topHeight = Math.floor(Math.random() * (maxTopHeight - margin + 1)) + margin;
 
         pipes.push({
             x: canvas.width + 20,
@@ -180,7 +201,6 @@ document.addEventListener('DOMContentLoaded', () => {
             passed: false
         });
 
-        // Co drugą przeszkodę losujemy boost w środku przerwy
         if (Math.random() < 0.45) {
             const type = Math.random() < 0.5 ? 'GHOST' : 'FAST';
             boosts.push({
@@ -191,14 +211,13 @@ document.addEventListener('DOMContentLoaded', () => {
             });
         }
 
-        // Od 3 punktów mogą pojawiać się dodatkowe latające przeszkody
         if (score >= 3 && Math.random() < 0.4) {
             enemies.push({
                 x: canvas.width + 180,
-                y: Math.floor(Math.random() * (GROUND_Y - 120)) + 60,
+                y: Math.floor(Math.random() * Math.max(60, groundY - 120)) + 60,
                 width: 34,
                 height: 24,
-                speed: 4.2
+                speed: 4.5
             });
         }
     };
@@ -206,18 +225,19 @@ document.addEventListener('DOMContentLoaded', () => {
     const triggerCrash = () => {
         if (gameState !== 'PLAYING') return;
         gameState = 'DYING';
-        unbindControls(); // Odpinamy sterowanie na czas spadania
+        unbindControls();
         playSound(sounds.hit);
         setTimeout(() => playSound(sounds.die), 180);
         bird.velocity = 2;
     };
 
+    //Finish oraz obsługa nowego rekordu
     const finishRun = () => {
         isNewRecord = saveScoreToTop5(score);
         if (isNewRecord) {
             gameState = 'RECORD_SPIN';
-            spinTimeLeft = 3.0; // 3 sekundy animacji obrotu przy pobiciu rekordu
-            bird.y = canvas.height / 2 - 40;
+            spinTimeLeft = 3.0;
+            bird.y = groundY * 0.45;
             bird.rotation = 0;
         } else {
             showGameOverScreen();
@@ -260,7 +280,7 @@ document.addEventListener('DOMContentLoaded', () => {
         ghostTimer = 0;
         fastForwardTimer = 0;
 
-        bird.y = 260;
+        bird.y = groundY * 0.48;
         bird.velocity = 0;
         bird.rotation = 0;
         gameState = 'READY';
@@ -272,7 +292,9 @@ document.addEventListener('DOMContentLoaded', () => {
     // 5. AKTUALIZACJA LOGIKI (FIZYKA + KOLIZJE)
 
     const update = (dt) => {
-        // Animacja skrzydeł ptaka
+        // Normalizacja względem 60 FPS (jednakowa prędkość na 60 Hz i 120/144 Hz)
+        const step = dt * 60;
+
         if (gameState === 'READY' || gameState === 'PLAYING' || gameState === 'RECORD_SPIN') {
             bird.frameTimer += dt;
             if (bird.frameTimer >= 0.11) {
@@ -281,58 +303,51 @@ document.addEventListener('DOMContentLoaded', () => {
             }
         }
 
-        // Przesuwanie podłoża
         if (gameState === 'READY' || gameState === 'PLAYING') {
-            const scrollSpeed = fastForwardTimer > 0 ? 7.5 : 2.5;
-            baseOffsetX = (baseOffsetX - scrollSpeed) % 48;
+            const scrollSpeed = fastForwardTimer > 0 ? 7.8 : 2.8;
+            baseOffsetX -= scrollSpeed * step;
         }
 
         if (gameState === 'READY') {
-            // Delikatne unoszenie na ekranie startowym
-            bird.y = 260 + Math.sin(performance.now() / 220) * 8;
+            bird.y = groundY * 0.48 + Math.sin(performance.now() / 220) * 8;
             return;
         }
 
         if (gameState === 'PLAYING') {
-            // Obsługa timerów boostów
             if (ghostTimer > 0) ghostTimer = Math.max(0, ghostTimer - dt);
             if (fastForwardTimer > 0) fastForwardTimer = Math.max(0, fastForwardTimer - dt);
 
-            const currentSpeed = fastForwardTimer > 0 ? 7.5 : 2.5;
+            const currentSpeed = fastForwardTimer > 0 ? 7.8 : 2.8;
 
-            // Grawitacja i kąt pochylenia ptaka
             if (fastForwardTimer > 0) {
                 bird.velocity = 0;
                 bird.rotation = 0;
             } else {
-                bird.velocity += bird.gravity;
-                bird.y += bird.velocity;
+                bird.velocity += bird.gravity * step;
+                bird.y += bird.velocity * step;
                 bird.rotation = Math.min(Math.PI / 2, Math.max(-0.45, bird.velocity * 0.08));
             }
 
-            // Sufit i ziemia
             if (bird.y < 0) {
                 bird.y = 0;
                 bird.velocity = 0;
             }
-            if (bird.y + bird.height >= GROUND_Y) {
-                bird.y = GROUND_Y - bird.height;
+            if (bird.y + bird.height >= groundY) {
+                bird.y = groundY - bird.height;
                 playSound(sounds.hit);
                 unbindControls();
                 finishRun();
                 return;
             }
 
-            // Generowanie przeszkód
             spawnTimer += dt * (fastForwardTimer > 0 ? 2.5 : 1);
-            if (spawnTimer >= 1.75) {
+            if (spawnTimer >= 1.65) {
                 spawnObstacleSet();
                 spawnTimer = 0;
             }
 
-            // Ruch rur, punktacja i kolizje
             pipes.forEach((pipe) => {
-                pipe.x -= currentSpeed;
+                pipe.x -= currentSpeed * step;
 
                 if (!pipe.passed && pipe.x + pipe.width < bird.x) {
                     pipe.passed = true;
@@ -340,7 +355,6 @@ document.addEventListener('DOMContentLoaded', () => {
                     playSound(sounds.point);
                 }
 
-                // Sprawdzanie kolizji (pomijane podczas boosta GHOST lub FAST FORWARD)
                 if (ghostTimer <= 0 && fastForwardTimer <= 0) {
                     const hitX = bird.x + bird.width - 4 > pipe.x && bird.x + 4 < pipe.x + pipe.width;
                     const hitTop = bird.y + 4 < pipe.topHeight;
@@ -352,27 +366,25 @@ document.addEventListener('DOMContentLoaded', () => {
             });
             pipes = pipes.filter((p) => p.x + p.width > -20);
 
-            // Zbieranie boostów
             boosts.forEach((b) => {
-                b.x -= currentSpeed;
+                b.x -= currentSpeed * step;
                 const dx = (bird.x + bird.width / 2) - b.x;
                 const dy = (bird.y + bird.height / 2) - b.y;
                 if (Math.hypot(dx, dy) < b.radius + 16) {
                     b.collected = true;
                     playSound(sounds.point);
                     if (b.type === 'GHOST') {
-                        ghostTimer = 5.0; // 5 sekund przenikania przez rury
+                        ghostTimer = 5.0;
                     } else if (b.type === 'FAST') {
                         fastForwardTimer = 1.1;
-                        score += 3; // Fast forward dodaje +3 punkty
+                        score += 3;
                     }
                 }
             });
             boosts = boosts.filter((b) => !b.collected && b.x > -30);
 
-            // Latające przeszkody
             enemies.forEach((en) => {
-                en.x -= en.speed + (fastForwardTimer > 0 ? 4 : 0);
+                en.x -= (en.speed + (fastForwardTimer > 0 ? 4 : 0)) * step;
                 if (ghostTimer <= 0 && fastForwardTimer <= 0) {
                     const hitX = bird.x + bird.width - 4 > en.x && bird.x + 4 < en.x + en.width;
                     const hitY = bird.y + bird.height - 4 > en.y && bird.y + 4 < en.y + en.height;
@@ -384,22 +396,20 @@ document.addEventListener('DOMContentLoaded', () => {
             enemies = enemies.filter((en) => en.x + en.width > -30);
         }
 
-        // Stan DYING: ptak spada po uderzeniu aż wbije się w ziemię
         if (gameState === 'DYING') {
-            bird.velocity += bird.gravity * 1.3;
-            bird.y += bird.velocity;
+            bird.velocity += bird.gravity * 1.3 * step;
+            bird.y += bird.velocity * step;
             bird.rotation = Math.PI / 2;
 
-            if (bird.y + bird.height >= GROUND_Y) {
-                bird.y = GROUND_Y - bird.height;
+            if (bird.y + bird.height >= groundY) {
+                bird.y = groundY - bird.height;
                 finishRun();
             }
         }
 
-        // Stan RECORD_SPIN: 3-sekundowe kręcenie ptaka po pobiciu rekordu
         if (gameState === 'RECORD_SPIN') {
             spinTimeLeft -= dt;
-            bird.rotation += dt * Math.PI * 4; // 2 pełne obroty na sekundę
+            bird.rotation += dt * Math.PI * 4;
             if (spinTimeLeft <= 0) {
                 bird.rotation = 0;
                 showGameOverScreen();
@@ -407,19 +417,19 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     };
 
-    // 6. RYSOWANIE NA CANVAS
+    // 6. RYSOWANIE NA PEŁNOEKRANOWYM CANVAS
 
     const drawScoreTopRight = () => {
         const digits = String(score).split('');
         const digitW = 24;
         const digitH = 36;
         const totalW = digits.length * (digitW + 2);
-        let startX = canvas.width - totalW - 16;
+        let startX = canvas.width - totalW - 20;
 
         digits.forEach((d) => {
             const img = sprites.numbers[Number(d)];
             if (img && img.complete) {
-                ctx.drawImage(img, startX, 18, digitW, digitH);
+                ctx.drawImage(img, startX, 20, digitW, digitH);
             }
             startX += digitW + 2;
         });
@@ -428,21 +438,22 @@ document.addEventListener('DOMContentLoaded', () => {
     const draw = () => {
         ctx.clearRect(0, 0, canvas.width, canvas.height);
 
-        // 1. Tło wypełniające całą planszę
-        if (sprites.bg.complete) {
-            ctx.drawImage(sprites.bg, 0, 0, canvas.width, canvas.height);
+        //Kafelkowane tło (wypełnia każdy ekran bez rozciągania proporcji)
+        if (sprites.bg.complete && sprites.bg.naturalHeight > 0) {
+            const bgW = (sprites.bg.naturalWidth / sprites.bg.naturalHeight) * canvas.height;
+            for (let x = 0; x < canvas.width; x += bgW) {
+                ctx.drawImage(sprites.bg, x, 0, bgW + 1, canvas.height);
+            }
         }
 
-        // 2. Rury (półprzezroczyste podczas boosta GHOST)
+        //Rury
         ctx.save();
         if (ghostTimer > 0) ctx.globalAlpha = 0.35;
 
         pipes.forEach((pipe) => {
             if (sprites.pipe.complete) {
-                // Dolna rura
-                ctx.drawImage(sprites.pipe, pipe.x, pipe.bottomY, pipe.width, GROUND_Y - pipe.bottomY);
+                ctx.drawImage(sprites.pipe, pipe.x, pipe.bottomY, pipe.width, groundY - pipe.bottomY);
 
-                // Górna rura (odwrócona w pionie)
                 ctx.save();
                 ctx.translate(pipe.x + pipe.width / 2, pipe.topHeight / 2);
                 ctx.scale(1, -1);
@@ -452,7 +463,7 @@ document.addEventListener('DOMContentLoaded', () => {
         });
         ctx.restore();
 
-        // 3. Boosty (kule energii)
+        //Boosty
         boosts.forEach((b) => {
             ctx.beginPath();
             ctx.arc(b.x, b.y, b.radius, 0, Math.PI * 2);
@@ -463,27 +474,28 @@ document.addEventListener('DOMContentLoaded', () => {
             ctx.stroke();
         });
 
-        // 4. Latające przeszkody
+        //Latające przeszkody
         enemies.forEach((en) => {
             ctx.fillStyle = '#dc2626';
             ctx.fillRect(en.x, en.y, en.width, en.height);
-            ctx.fillStyle = '#fef08a';
-            ctx.fillRect(en.x - 6, en.y + 8, 8, 6); // Dziób skierowany w lewo
         });
 
-        // 5. Przewijana ziemia
-        if (sprites.base.complete) {
-            ctx.drawImage(sprites.base, baseOffsetX, GROUND_Y, canvas.width + 60, GROUND_HEIGHT);
+        //Płynnie kafelkowana ziemia
+        if (sprites.base.complete && sprites.base.naturalHeight > 0) {
+            const tileW = (sprites.base.naturalWidth / sprites.base.naturalHeight) * groundHeight;
+            const offset = baseOffsetX % tileW;
+            for (let x = offset; x < canvas.width + tileW; x += tileW) {
+                ctx.drawImage(sprites.base, x, groundY, tileW + 1, groundHeight);
+            }
         }
 
-        // 6. Ptak (z rotacją i animacją sprite'a)
+        //Ptak
         const currentBirdSprite = sprites.bird[bird.frameIndex];
         ctx.save();
         if (ghostTimer > 0) ctx.globalAlpha = 0.6;
         ctx.translate(bird.x + bird.width / 2, bird.y + bird.height / 2);
         ctx.rotate(bird.rotation);
 
-        // Efekt smugi podczas Fast Forward
         if (fastForwardTimer > 0) {
             ctx.fillStyle = 'rgba(250, 204, 21, 0.5)';
             ctx.fillRect(-55, -10, 40, 20);
@@ -494,37 +506,41 @@ document.addEventListener('DOMContentLoaded', () => {
         }
         ctx.restore();
 
-        // 7. Pasek aktywnego boosta w lewym górnym rogu
+        //Informacja o aktywnym booście
         if (ghostTimer > 0) {
             ctx.fillStyle = '#38bdf8';
-            ctx.font = 'bold 14px sans-serif';
-            ctx.fillText(`DUCH: ${ghostTimer.toFixed(1)}s`, 14, 30);
+            ctx.font = 'bold 16px sans-serif';
+            ctx.fillText(`DUCH: ${ghostTimer.toFixed(1)}s`, 18, 34);
         } else if (fastForwardTimer > 0) {
             ctx.fillStyle = '#facc15';
-            ctx.font = 'bold 14px sans-serif';
-            ctx.fillText('FAST FORWARD +3!', 14, 30);
+            ctx.font = 'bold 16px sans-serif';
+            ctx.fillText('FAST FORWARD +3!', 18, 34);
         }
 
-        // 8. Ekran powitalny (Get Ready / TAP)
+        // Ekran powitalny (wyśrodkowany i skalowany do okna)
         if (gameState === 'READY' && sprites.message.complete) {
-            ctx.drawImage(sprites.message, (canvas.width - 220) / 2, 110, 220, 320);
+            const msgH = Math.min(340, groundY * 0.68);
+            const msgW = msgH * (sprites.message.naturalWidth / sprites.message.naturalHeight);
+            ctx.drawImage(sprites.message, (canvas.width - msgW) / 2, (groundY - msgH) / 2, msgW, msgH);
         }
 
-        // 9. Napis celebracji rekordu
+        // Celebracja pobicia rekordu
         if (gameState === 'RECORD_SPIN') {
             ctx.fillStyle = '#facc15';
-            ctx.font = 'bold 24px sans-serif';
+            ctx.font = 'bold 28px sans-serif';
             ctx.textAlign = 'center';
-            ctx.fillText('NOWY REKORD!', canvas.width / 2, 160);
+            ctx.fillText('NOWY REKORD!', canvas.width / 2, Math.max(90, groundY * 0.25));
             ctx.textAlign = 'left';
         }
 
-        // 10. Napis Game Over na planszy
+        // Napis Game Over nad panelem wyników
         if (gameState === 'GAMEOVER' && sprites.gameover.complete) {
-            ctx.drawImage(sprites.gameover, (canvas.width - 230) / 2, 95, 230, 52);
+            const goW = Math.min(260, canvas.width * 0.72);
+            const goH = goW * (sprites.gameover.naturalHeight / sprites.gameover.naturalWidth);
+            ctx.drawImage(sprites.gameover, (canvas.width - goW) / 2, Math.max(24, canvas.height * 0.08), goW, goH);
         }
 
-        // 11. Aktualny wynik w prawym górnym rogu (widoczny cały czas)
+        //Aktualny wynik w prawym górnym rogu
         drawScoreTopRight();
     };
 
@@ -540,8 +556,6 @@ document.addEventListener('DOMContentLoaded', () => {
         requestAnimationFrame(gameLoop);
     };
 
-    // Start gry
     bindControls();
     requestAnimationFrame(gameLoop);
-
 });
