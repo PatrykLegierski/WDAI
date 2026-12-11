@@ -5,7 +5,7 @@ const jwt = require('jsonwebtoken');
 const app = express();
 const PORT = 3002;
 const BOOKS_SERVICE_URL = 'http://localhost:3001/api/books';
-const JWT_SECRET = 'super_tajny_klucz_jwt_lab4';
+const JWT_SECRET = 'super_tajny_klucz_jwt_lab4'; //todo To nie powinno byc w kodzie (W folderze Lab4 zrob env.)
 
 app.use(express.json());
 
@@ -74,7 +74,10 @@ app.post('/api/orders', authenticateToken, async (req, res) => {
             return res.status(400).json({ error: 'Podaj poprawne userId, bookId oraz quantity (> 0)' });
         }
 
-        // Serwisie 1, czy książka istnieje
+        if (Number(userId) !== req.user.userId) {
+            return res.status(403).json({error: 'Nie mozna utworzyc zamowien dla innego uzytkownika'})
+        }
+
         let bookExists;
         try {
             bookExists = await checkBookExists(bookId);

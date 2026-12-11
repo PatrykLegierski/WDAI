@@ -4,7 +4,7 @@ const jwt = require('jsonwebtoken');
 
 const app = express();
 const PORT = 3001;
-const JWT_SECRET = 'super_tajny_klucz_jwt_lab4';
+const JWT_SECRET = 'super_tajny_klucz_jwt_lab4'; //todo Zmienne srodowkiskowe
 
 app.use(express.json());
 
