@@ -7,6 +7,8 @@ import Haslo from './components/formularze/Haslo';
 import Logowanie from './components/formularze/Logowanie';
 import Ternary from './components/inne/Ternary';
 import Aktualizacja from './components/inne/Aktualizacja';
+import Studenci from './components/studenci/Studenci';
+import StudentManager from './components/studenci/StudentManager';
 
 function App() {
   return (
@@ -30,6 +32,10 @@ function App() {
         <Ternary />
         <hr />
         <Aktualizacja />
+        <hr />
+        <Studenci />
+        <hr />
+        <StudentManager />
       </div>
   );
 }
