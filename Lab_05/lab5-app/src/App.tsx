@@ -12,6 +12,7 @@ import StudentManager from './components/studenci/StudentManager';
 import LicznikEfekt from './components/efekty/Licznik';
 import Tytul from './components/efekty/Tytul';
 import Odliczanie from './components/efekty/Odliczanie';
+import Komentarze from './components/produkty/Komentarze';
 
 function App() {
       return (
@@ -45,6 +46,8 @@ function App() {
                 <Tytul />
                 <hr />
                 <Odliczanie />
+                <hr />
+                <Komentarze />
           </div>
       );
 }
