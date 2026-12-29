@@ -2,6 +2,9 @@ import Koszyk from './components/koszyk/Koszyk';
 import NowyKoszyk from './components/koszyk/NowyKoszyk';
 import Licznik from './components/liczniki/Licznik';
 import NowyLicznik from './components/liczniki/NowyLicznik';
+import Formularz from './components/formularze/Formularz';
+import Haslo from './components/formularze/Haslo';
+import Logowanie from './components/formularze/Logowanie';
 
 function App() {
   return (
@@ -15,6 +18,12 @@ function App() {
         <Licznik />
         <hr />
         <NowyLicznik />
+        <hr />
+        <Formularz />
+        <hr />
+        <Haslo />
+        <hr />
+        <Logowanie />
       </div>
   );
 }
